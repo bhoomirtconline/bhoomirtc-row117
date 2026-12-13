@@ -1,0 +1,45 @@
+name: Unzip site
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract ZIP files to root and remove ZIP
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, zipfile
+          root = pathlib.Path('.')
+          for zp in sorted(root.glob('*.zip')):
+              tmp = root / '.unzip-tmp'
+              if tmp.exists(): shutil.rmtree(tmp)
+              tmp.mkdir()
+              with zipfile.ZipFile(zp) as z: z.extractall(tmp)
+              items = [p for p in tmp.iterdir() if p.name != '__MACOSX']
+              src = items[0] if len(items)==1 and items[0].is_dir() else tmp
+              for p in list(src.iterdir()):
+                  if p.name == '.github': continue
+                  dest = root / p.name
+                  if p.is_dir():
+                      shutil.copytree(p, dest, dirs_exist_ok=True)
+                  else:
+                      shutil.copy2(p, dest)
+              shutil.rmtree(tmp)
+              zp.unlink()
+              print('Extracted', zp)
+          PY
+      - name: Commit extracted files
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then echo 'No changes'; exit 0; fi
+          git commit -m 'Extract site ZIP and remove archive'
+          git push
